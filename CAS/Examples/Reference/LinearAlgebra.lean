@@ -14,8 +14,9 @@ public import CAS
 The compiled examples of the docstrings of the LinearAlgebra family: determinants, products,
 transposes, traces, inverses and powers of matrices with rational entries, row reduction, rank,
 null spaces and linear systems, characteristic polynomials, eigenvalues and eigenvectors,
-Rayleigh bounds and positive definiteness. Each section pins the report lines that a docstring
-shows and proves its theorem, and checks the axioms of that proof.
+Rayleigh bounds and positive definiteness, and LU factorizations with and without row exchanges.
+Each section pins the report lines that a docstring shows and proves its theorem, and checks the
+axioms of that proof.
 -/
 
 @[expose] public section
@@ -597,5 +598,233 @@ positiveDefinite: the matrix must be square
 -/
 #guard_msgs (whitespace := lax, substring := true) in
 #cas [positiveDefinite] !![1, 2, 3; 4, 5, 6]
+
+/-! ## luDecomposition -/
+
+/--
+Output (LU factorization): L = !![1, 0; 2, 1], U = !![2, 1; 0, 3]
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [luDecomposition] !![2, 1; 4, 5]
+
+/--
+Output (LU factorization): L = !![1, 0, 0; 4, 1, 0; 7, 2, 1],
+U = !![1, 2, 3; 0, -3, -6; 0, 0, 1]
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [luDecomposition] !![1, 2, 3; 4, 5, 6; 7, 8, 10]
+
+/-- The rational matrix `!![2, 1; 4, 5]` is the product of a unit lower triangular matrix and an
+upper triangular one. -/
+theorem lu_two : ∃ L U : Matrix (Fin 2) (Fin 2) ℚ, !![2, 1; 4, 5] = L * U ∧
+    L.BlockTriangular OrderDual.toDual ∧ (∀ i, L i i = 1) ∧ U.BlockTriangular id := by
+  cas
+
+/--
+info: 'CAS.Examples.Reference.LinearAlgebra.lu_two' depends on axioms: [propext, Classical.choice,
+Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms lu_two
+
+/--
+info: Try this:
+  [apply] #cas [pluDecomposition] !![0, 1; 1, 0]
+---
+error: luDecomposition: elimination without row exchanges meets the pivot 0 in column 0 above a
+nonzero entry in row 1; use #cas [pluDecomposition] !![0, 1; 1, 0]
+-/
+#guard_msgs (whitespace := lax) in
+#cas [luDecomposition] !![0, 1; 1, 0]
+
+-- A singular matrix factors: its last pivot is `0`.
+/--
+Output (LU factorization): L = !![1, 0; 2, 1], U = !![1, 2; 0, 0]
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [luDecomposition] !![1, 2; 2, 4]
+
+-- A zero pivot with zeros below it is kept, and the elimination goes on.
+/--
+Output (LU factorization): L = !![1, 0; 0, 1], U = !![0, 1; 0, 2]
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [luDecomposition] !![0, 1; 0, 2]
+
+/- A refusal proves nothing. After the zero column `0`, elimination stops at column `1`, and
+the refusal names it without claiming that no factorization exists: `lu_after_zero_column` below
+states one, with the free column of `L` chosen otherwise. -/
+/--
+info: Try this:
+  [apply] #cas [pluDecomposition] !![0, 1, 0; 0, 0, 0; 0, 1, 1]
+---
+error: luDecomposition: elimination without row exchanges meets the pivot 0 in column 1 above a
+nonzero entry in row 2; use #cas [pluDecomposition] !![0, 1, 0; 0, 0, 0; 0, 1, 1]
+-/
+#guard_msgs (whitespace := lax) in
+#cas [luDecomposition] !![0, 1, 0; 0, 0, 0; 0, 1, 1]
+
+/-- The matrix that `#cas [luDecomposition]` refuses above has an LU factorization all the same;
+`cas` checks factors that are stated. -/
+theorem lu_after_zero_column :
+    !![(0 : ℚ), 1, 0; 0, 0, 0; 0, 1, 1] =
+      !![1, 0, 0; -1, 1, 0; 0, 1, 1] * !![0, 1, 0; 0, 1, 0; 0, 0, 1] ∧
+    Matrix.BlockTriangular !![(1 : ℚ), 0, 0; -1, 1, 0; 0, 1, 1] OrderDual.toDual ∧
+    (∀ i, !![(1 : ℚ), 0, 0; -1, 1, 0; 0, 1, 1] i i = 1) ∧
+    Matrix.BlockTriangular !![(0 : ℚ), 1, 0; 0, 1, 0; 0, 0, 1] id := by
+  cas
+
+/--
+info: 'CAS.Examples.Reference.LinearAlgebra.lu_after_zero_column' depends on axioms: [propext,
+Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms lu_after_zero_column
+
+/-! ### Refusals of `cas` on factorization goals
+
+Literal factors that make the statement false are refuted with what was computed, and the
+refutation ends the search. -/
+
+/--
+error: cas: L * U is !![2, 1; 4, 6], not !![2, 1; 4, 5]
+-/
+#guard_msgs (error) in
+example : !![(2 : ℚ), 1; 4, 5] = !![1, 0; 2, 1] * !![2, 1; 0, 4] ∧
+    Matrix.BlockTriangular !![(1 : ℚ), 0; 2, 1] OrderDual.toDual ∧
+    (∀ i, !![(1 : ℚ), 0; 2, 1] i i = 1) ∧ Matrix.BlockTriangular !![(2 : ℚ), 1; 0, 4] id := by
+  cas
+
+/--
+error: cas: U = !![2, 1; 1, 3] is not upper triangular
+-/
+#guard_msgs (error) in
+example : !![(2 : ℚ), 1; 3, 4] = !![1, 0; 1, 1] * !![2, 1; 1, 3] ∧
+    Matrix.BlockTriangular !![(1 : ℚ), 0; 1, 1] OrderDual.toDual ∧
+    (∀ i, !![(1 : ℚ), 0; 1, 1] i i = 1) ∧ Matrix.BlockTriangular !![(2 : ℚ), 1; 1, 3] id := by
+  cas
+
+/--
+error: cas could not prove this statement of a `#cas` command.
+Command theorem route:
+  cas LU factorization: elimination without row exchanges meets the pivot 0 in column 0 above a
+  nonzero entry in row 1; a permutation `σ.permMatrix ℚ * A` allows row exchanges
+-/
+#guard_msgs (error, whitespace := lax, substring := true) in
+example : ∃ L U : Matrix (Fin 2) (Fin 2) ℚ, !![0, 1; 1, 0] = L * U ∧
+    L.BlockTriangular OrderDual.toDual ∧ (∀ i, L i i = 1) ∧ U.BlockTriangular id := by
+  cas
+
+/--
+info: Try this:
+  [apply] example :
+      !![(2 : ℚ), (1 : ℚ); (4 : ℚ), (5 : ℚ)] =
+          !![(1 : ℚ), (0 : ℚ); (2 : ℚ), (1 : ℚ)] * !![(2 : ℚ), (1 : ℚ); (0 : ℚ), (3 : ℚ)] ∧
+        !![(1 : ℚ), (0 : ℚ); (2 : ℚ), (1 : ℚ)].BlockTriangular ⇑OrderDual.toDual ∧
+          (∀ (i : Fin (2 : ℕ)), !![(1 : ℚ), (0 : ℚ); (2 : ℚ), (1 : ℚ)] i i = (1 : ℚ)) ∧
+            !![(2 : ℚ), (1 : ℚ); (0 : ℚ), (3 : ℚ)].BlockTriangular id := by
+    cas
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+set_option cas.suggest true in
+#cas [luDecomposition] !![2, 1; 4, 5]
+
+example :
+    !![(2 : ℚ), (1 : ℚ); (4 : ℚ), (5 : ℚ)] =
+        !![(1 : ℚ), (0 : ℚ); (2 : ℚ), (1 : ℚ)] * !![(2 : ℚ), (1 : ℚ); (0 : ℚ), (3 : ℚ)] ∧
+      !![(1 : ℚ), (0 : ℚ); (2 : ℚ), (1 : ℚ)].BlockTriangular ⇑OrderDual.toDual ∧
+        (∀ (i : Fin (2 : ℕ)), !![(1 : ℚ), (0 : ℚ); (2 : ℚ), (1 : ℚ)] i i = (1 : ℚ)) ∧
+          !![(2 : ℚ), (1 : ℚ); (0 : ℚ), (3 : ℚ)].BlockTriangular id := by
+  cas
+
+/-- The clauses of the statement may come in any order, and its equation either way round. -/
+example : ∃ (U L : Matrix (Fin 2) (Fin 2) ℚ) (σ : Equiv.Perm (Fin 2)),
+    U.BlockTriangular id ∧ (∀ i, L i i = 1) ∧ L * U = σ.permMatrix ℚ * !![0, 1; 1, 0] ∧
+      L.BlockTriangular OrderDual.toDual := by
+  cas
+
+/- Over `ℝ` the statement is not that of the command: its route declines it, and no other route
+proves it. -/
+/--
+error: cas could not prove this statement of a `#cas` command.
+Command theorem route:
+  cas: no algebra command states this goal
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+example : ∃ L U : Matrix (Fin 2) (Fin 2) ℝ, !![2, 1; 4, 5] = L * U ∧
+    L.BlockTriangular OrderDual.toDual ∧ (∀ i, L i i = 1) ∧ U.BlockTriangular id := by
+  cas
+
+/-! ## pluDecomposition -/
+
+/--
+Output (PLU factorization): σ = swap 0 1, rows of A in the order [1, 0], L = !![1, 0; 0, 1],
+U = !![1, 0; 0, 1]
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [pluDecomposition] !![0, 1; 1, 0]
+
+/--
+Output (PLU factorization): σ = swap 0 2 * swap 1 2, rows of A in the order [2, 0, 1],
+L = !![1, 0, 0; 1/7, 1, 0; 4/7, 1/2, 1], U = !![7, 8, 10; 0, 6/7, 11/7; 0, 0, -1/2]
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [pluDecomposition] !![1, 2, 3; 4, 5, 6; 7, 8, 10]
+
+/-- After a permutation of its rows, the rational matrix `!![0, 1; 1, 0]` is the product of a unit
+lower triangular matrix and an upper triangular one. -/
+theorem plu_swap : ∃ (σ : Equiv.Perm (Fin 2)) (L U : Matrix (Fin 2) (Fin 2) ℚ),
+    σ.permMatrix ℚ * !![0, 1; 1, 0] = L * U ∧
+    L.BlockTriangular OrderDual.toDual ∧ (∀ i, L i i = 1) ∧ U.BlockTriangular id := by
+  cas
+
+/--
+info: 'CAS.Examples.Reference.LinearAlgebra.plu_swap' depends on axioms: [propext,
+Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms plu_swap
+
+-- On a tie of absolute values the first row stays, and `σ` is `1`.
+/--
+Output (PLU factorization): σ = 1, rows of A in the order [0, 1], L = !![1, 0; -1, 1],
+U = !![1, 2; 0, 5]
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [pluDecomposition] !![1, 2; -1, 3]
+
+/-- A permutation and factors stated as literals are checked as they are. -/
+example : (Equiv.swap (0 : Fin 2) 1).permMatrix ℚ * !![0, 1; 1, 0] =
+      !![1, 0; 0, 1] * !![1, 0; 0, 1] ∧
+    Matrix.BlockTriangular !![(1 : ℚ), 0; 0, 1] OrderDual.toDual ∧
+    (∀ i, !![(1 : ℚ), 0; 0, 1] i i = 1) ∧ Matrix.BlockTriangular !![(1 : ℚ), 0; 0, 1] id := by
+  cas
+
+/-- A stated permutation with quantified factors: the factors are those of partial pivoting,
+which here exchanges the two rows as the statement does. -/
+example : ∃ L U : Matrix (Fin 2) (Fin 2) ℚ,
+    (Equiv.swap (0 : Fin 2) 1).permMatrix ℚ * !![0, 1; 1, 0] = L * U ∧
+    L.BlockTriangular OrderDual.toDual ∧ (∀ i, L i i = 1) ∧ U.BlockTriangular id := by
+  cas
+
+-- Another stated permutation is refused, with the one partial pivoting chooses.
+/--
+error: cas could not prove this statement of a `#cas` command.
+Command theorem route:
+  cas LU factorization: the factors were computed for σ = swap 0 1, the permutation of partial
+  pivoting, and with the stated permutation they do not satisfy the statement; quantify σ with `∃`
+  as well, or state L and U
+-/
+#guard_msgs (error, whitespace := lax, substring := true) in
+example : ∃ L U : Matrix (Fin 2) (Fin 2) ℚ,
+    (1 : Equiv.Perm (Fin 2)).permMatrix ℚ * !![0, 1; 1, 0] = L * U ∧
+    L.BlockTriangular OrderDual.toDual ∧ (∀ i, L i i = 1) ∧ U.BlockTriangular id := by
+  cas
+
+/--
+pluDecomposition: the matrix must be square
+-/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [pluDecomposition] !![1, 2, 3; 4, 5, 6]
 
 end CAS.Examples.Reference.LinearAlgebra

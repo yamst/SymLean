@@ -26,7 +26,8 @@ The matrix commands (`det`, `inverse`, `rowReduce`, `matrixRank`, `nullSpace`, `
 matrix literal `!![a, b; c, d]` whose entries are closed rational expressions such as `-3/2`,
 `0.25` or `1/10^15` (`parseQMatrix`) into a `QMatrix`, an array of rational rows. They compute
 with exact Gauss-Jordan elimination (`rowReduce`), the exact symmetric elimination `A = L D Lᵀ`
-(`ldl`) and the Faddeev-LeVerrier recursion for the characteristic polynomial (`charpoly`). The
+(`ldl`), the factorization `P A = L U` by Gaussian elimination with or without partial pivoting
+(`lu?`) and the Faddeev-LeVerrier recursion for the characteristic polynomial (`charpoly`). The
 terms of their statements (`matrixTerm`, `vectorTerm`) and the tactics for equations between
 literals (`kernelDecide`, `detTactic`) are built here too.
 
@@ -34,8 +35,9 @@ literals (`kernelDecide`, `detTactic`) are built here too.
 
 Nothing computed here is trusted. The commands state their results about Mathlib's
 `Matrix (Fin m) (Fin n) ℚ` and prove them in `CAS/Command/LinearAlgebra/Operations.lean`,
-`CAS/Command/LinearAlgebra/RowReduce.lean`, `CAS/Command/LinearAlgebra/Eigen.lean` and
-`CAS/Command/Matrix.lean`: equations between matrix literals by kernel evaluation
+`CAS/Command/LinearAlgebra/RowReduce.lean`, `CAS/Command/LinearAlgebra/Decomposition.lean`,
+`CAS/Command/LinearAlgebra/Eigen.lean` and `CAS/Command/Matrix.lean`: equations between matrix
+literals and the triangular shapes of LU factors by kernel evaluation
 (`decide +kernel`), determinants by Mathlib's `norm_det`, null spaces and solution sets by
 `linarith` from the coordinates of `A *ᵥ x`, the eigenspaces of irrational eigenvalues by
 `CAS.Analysis.Matrix.eigenspace_basis`, and positive definiteness and Rayleigh bounds from the
@@ -51,7 +53,8 @@ is computed here: `norm_det` computes it.
 
 * Gene H. Golub and Charles F. Van Loan, *Matrix Computations*, 4th ed., The Johns Hopkins
   University Press, Baltimore, 2013, <https://doi.org/10.56021/9781421407944>. The standard
-  reference for the `L D Lᵀ` factorization of `ldl`.
+  reference for the `L D Lᵀ` factorization of `ldl`, and for the LU factorization of `lu?`:
+  Section 3.2, Gaussian elimination, and Section 3.4, partial pivoting.
 * Shui-Hung Hou, "Classroom Note: A Simple Proof of the Leverrier-Faddeev Characteristic
   Polynomial Algorithm", *SIAM Review* 40 (1998), no. 3, pp. 706-709,
   <https://doi.org/10.1137/S003614459732076X>. A proof of the recursion that `charpoly` runs.
@@ -105,8 +108,10 @@ def trace (A : QMatrix) : ℚ := (List.range A.rows).foldl (fun s i ↦ s + A.ge
 /-- The reduced row echelon form `R`, an invertible `E` with `E A = R`, and the pivot columns,
 by Gauss–Jordan elimination with the first nonzero pivot of each column. Row `i` of `R` has its
 leading `1` in column `pivots[i]`, the other entries of that column are `0`, and the rows after
-the last pivot row are zero. This is the one elimination of the commands: inverses, ranks, null
-spaces and the solutions of linear systems (`particularSolution`, `solve?`) are read off it. -/
+the last pivot row are zero. Inverses, ranks, null spaces and the solutions of linear systems
+(`particularSolution`, `solve?`) are read off it; the factorizations `P A = L U` come from `lu?`,
+which keeps the multipliers that this elimination discards by scaling rows and clearing above the
+pivots. -/
 def rowReduce (A : QMatrix) : QMatrix × QMatrix × Array Nat := Id.run do
   let m := A.rows
   let n := A.cols
@@ -246,6 +251,50 @@ def ldl (A : QMatrix) (strict : Bool) : Except (Array ℚ) (QMatrix × Array ℚ
       for i in [j + 1:n] do
         L := L.set! i (L[i]!.set! j (schur i / pivot))
   return .ok (L, D)
+
+/-- The factorization of a square `A` by Gaussian elimination: `(swaps, L, U)` with `L` unit
+lower triangular, `U` upper triangular and `P A = L U`, where `P` exchanges the rows `(k, p)` of
+`swaps` in order. With `pivoting`, the pivot of each column is the entry of largest absolute value
+on or below the diagonal, the first on a tie, so that no error occurs; without it, `swaps` is
+empty, and the error `(k, i)` names the first column `k` whose pivot is `0` while the entry in row
+`i > k` below it is not. A zero pivot whose column below it is zero is kept, with that column of
+`L` the unit vector. -/
+def lu? (A : QMatrix) (pivoting : Bool) :
+    Except (Nat × Nat) (Array (Nat × Nat) × QMatrix × QMatrix) := Id.run do
+  let n := A.rows
+  let mut L := identity n
+  let mut U := A
+  let mut swaps : Array (Nat × Nat) := #[]
+  for k in [0:n] do
+    let below := (List.range (n - k)).map (· + k)
+    if pivoting then
+      let p := below.foldl (fun p i ↦ if |U.get i k| > |U.get p k| then i else p) k
+      if p ≠ k then
+        swaps := swaps.push (k, p)
+        let up := U[p]!
+        let uk := U[k]!
+        U := (U.set! p uk).set! k up
+        -- Exchange the multipliers already found, in the columns before `k`.
+        for j in [0:k] do
+          let lp := L.get p j
+          let lk := L.get k j
+          L := (L.set! p (L[p]!.set! j lk)).set! k (L[k]!.set! j lp)
+    let pivot := U.get k k
+    if pivot = 0 then
+      if let some i := below.find? (U.get · k ≠ 0) then
+        return .error (k, i)
+      continue
+    for i in [k + 1:n] do
+      let f := U.get i k / pivot
+      if f = 0 then continue
+      L := L.set! i (L[i]!.set! k f)
+      U := U.set! i ((U[i]!.zip U[k]!).map fun (a, b) ↦ a - f * b)
+  return .ok (swaps, L, U)
+
+/-- The rows of `A` in the order of `P A`, for the row exchanges `swaps` of `lu?`: `rowOrder[i]`
+is the row of `A` that is row `i` of `P A`. -/
+def rowOrder (n : Nat) (swaps : Array (Nat × Nat)) : Array Nat :=
+  swaps.foldl (fun order (k, p) ↦ (order.set! k (order[p]!)).set! p (order[k]!)) (Array.range n)
 
 /-- The matrix as text `!![a, b; c, d]`. -/
 def text (A : QMatrix) : String :=

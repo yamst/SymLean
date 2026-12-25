@@ -134,6 +134,7 @@ Every mode has a page with examples in the
   See the [guide](https://lean-dojo.github.io/SymLean/docs/guide/equations.html).
 - **Matrices.** `det`, `inverse`, `matrixRank`, `rowReduce`, `linearSolve` and `nullSpace`, each a
   theorem about Mathlib's definitions. `linearSolve` describes every solution.
+  `luDecomposition` and `pluDecomposition` give `A = L U` and, with partial pivoting, `P A = L U`.
   See the [guide](https://lean-dojo.github.io/SymLean/docs/guide/linear-algebra.html).
 - **Eigenvalues.** Exact eigenvalues with their multiplicities and a proof that there are no others,
   eigenvectors, characteristic polynomials, and `positiveDefinite` from an exact $L D L^T$

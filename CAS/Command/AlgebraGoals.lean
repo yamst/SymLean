@@ -8,6 +8,7 @@ module
 
 public import CAS.Command.Algebra.PolynomialAlgebra
 public import CAS.Command.Gamma
+public import CAS.Command.LinearAlgebra.Decomposition
 public import CAS.Command.LinearAlgebra.Eigen
 public import CAS.Command.NumberTheory.Modular
 public import CAS.Command.Product
@@ -30,6 +31,9 @@ goal:
 * for literal matrices over `ℚ`: `A⁻¹ = B` (from `B * A = 1`), `A.rank = r`, `A.charpoly = p`,
   and equations between literal matrix expressions (transposes, traces, powers, products), decided
   by kernel evaluation;
+* LU and PLU factorizations of a literal matrix over `ℚ`, as `#cas [luDecomposition]` and
+  `#cas [pluDecomposition]` state them, with literal factors or with `∃ L U` (and `∃ σ`), whose
+  factors the elimination of the commands finds (`closeLU`);
 * for natural numbers: `a ^ b % m = r` (repeated squaring, whose cost grows with the number of
   digits of the exponent);
 * `a⁻¹ = b` in `ZMod m` for a unit `a`, from `a * b = 1` evaluated by the kernel, and
@@ -45,6 +49,7 @@ The proofs are those of the commands, applied to the goal's own terms: `Algebra.
 `Algebra.lcmProof` and `Algebra.divisionProof` of `CAS/Command/Algebra/PolynomialAlgebra.lean`,
 `LinearAlgebra.rankScript` of `CAS/Command/LinearAlgebra/RowReduce.lean`,
 `LinearAlgebra.charpolyTactic` of `CAS/Command/LinearAlgebra/Eigen.lean`,
+`LinearAlgebra.luTactic` of `CAS/Command/LinearAlgebra/Decomposition.lean`,
 `NumberTheory.powModProof` of `CAS/Command/NumberTheory/Basic.lean` (Mathlib's `evalNatPowMod`)
 through `CAS.NumberTheory.pow_mod_eq_of_eq`, `CAS.NumberTheory.Jacobi.jacobiSym_eq_of_loop` of
 `CAS/NumberTheory/Jacobi.lean`, and `Gamma.value?` and `Gamma.factScript` of
@@ -52,10 +57,11 @@ through `CAS.NumberTheory.pow_mod_eq_of_eq`, `CAS.NumberTheory.Jacobi.jacobiSym_
 form by `polynomialIdentityTactic`, and we build the induction for sums and products here.
 
 We compute the value before we prove anything: a goal that states another gcd, lcm, coefficient,
-degree, inverse, rank, modular power or Jacobi symbol is refused with the computed value
-(`refute`), and bare `cas` then tries no other route. Each proof is an ordinary term, and the
-caller of the route validates the proof assigned to the goal
-(`ProofCarrier.attemptClosingMainGoal`); nothing computed here is trusted.
+degree, inverse, rank, modular power or Jacobi symbol, or literal LU factors whose product is not
+the matrix or which are not triangular, is refused with the computed value (`refute`), and bare
+`cas` then tries no other route. Each proof is an ordinary term, and the caller of the route
+validates the proof assigned to the goal (`ProofCarrier.attemptClosingMainGoal`); nothing
+computed here is trusted.
 -/
 
 public meta section
@@ -272,6 +278,122 @@ def closeMatrix (lhs rhs : Expr) : TacticM Bool := do
     return true
   return false
 
+/-- Whether `body`, with its `∃`s removed, has the clauses of the statement of
+`#cas [luDecomposition]` or `#cas [pluDecomposition]`, in any order: an equation between matrices
+over `ℚ` with a product on a side, two `Matrix.BlockTriangular` and one `∀ i, …`. -/
+def isLUBody (body : Expr) : Bool :=
+  let clauses := CAS.Tactic.CommandShapes.conjuncts body
+  let count (p : Expr → Bool) := (clauses.filter p).length
+  clauses.length == 4 && count (·.isForall) == 1 &&
+    count (·.isAppOf ``Matrix.BlockTriangular) == 2 &&
+    clauses.any fun e ↦ CAS.Tactic.CommandShapes.isMatrixProductEq e &&
+      ((e.getArg! 0).consumeMData.getArg! 2).consumeMData.isConstOf ``Rat
+
+/-- Replace the main goal `∃ x₁ … xₖ, P x₁ … xₖ` by `P ?x₁ … ?xₖ` for fresh metavariables, which
+it returns; a goal without `∃` stays as it is. Lean's `MVarId.existsIntro` would return each
+witness metavariable as a goal of its own, so the step is built here. -/
+partial def introduceWitnesses (acc : Array Expr := #[]) : TacticM (Array Expr) := do
+  let goal ← getMainGoal
+  let target := (← instantiateMVars (← goal.getType)).consumeMData
+  unless target.isAppOfArity ``Exists 2 do return acc
+  let α := target.getArg! 0
+  let p := target.getArg! 1
+  let witness ← mkFreshExprMVar α
+  let next ← mkFreshExprSyntheticOpaqueMVar (p.beta #[witness]).headBeta
+  goal.assign (mkApp4 (mkConst ``Exists.intro target.getAppFn.constLevels!) α p witness next)
+  replaceMainGoal [next.mvarId!]
+  introduceWitnesses (acc.push witness)
+
+/-- The LU and PLU factorizations of `#cas [luDecomposition]` and `#cas [pluDecomposition]` for
+a matrix literal `A` over `ℚ`, the goals that `CAS.Tactic.CommandShapes.isFactorizationStatement`
+recognizes: `left = L * U ∧ L.BlockTriangular OrderDual.toDual ∧ (∀ i, L i i = 1) ∧
+U.BlockTriangular id` with `left` either `A` or `σ.permMatrix ℚ * A`, its clauses in any order and
+its equation either way round. Literal factors are checked as stated. Factors and a permutation
+that the goal quantifies with `∃`, in any order, are computed as the commands compute them
+(`QMatrix.lu?`), with row exchanges exactly when `left` has a permutation. A permutation stated
+with quantified factors must be the one of partial pivoting, or the route refuses and names that
+one. Both are proved by `LinearAlgebra.luTactic`. -/
+def closeLU (target : Expr) : TacticM Bool := do
+  unless CAS.Tactic.CommandShapes.isFactorizationStatement target do return false
+  let saved ← saveState
+  try
+    let witnesses ← introduceWitnesses
+    let body := (← instantiateMVars (← getMainTarget)).consumeMData
+    let some (_, lhs, rhs) := (CAS.Tactic.CommandShapes.conjuncts body).findSome? (·.eq?)
+      | throwError "cas LU factorization: expected an equation `A = L * U`"
+    -- The factors `L * U` are the product side without the permutation, on either side.
+    let factors (e : Expr) := e.consumeMData.isAppOfArity ``HMul.hMul 6 &&
+      !(e.consumeMData.getArg! 4).consumeMData.isAppOf ``Equiv.Perm.permMatrix
+    let (left, right) := if factors lhs && !factors rhs then (rhs, lhs) else (lhs, rhs)
+    let left := left.consumeMData
+    let permuted := left.isAppOfArity ``HMul.hMul 6 &&
+      (left.getArg! 4).consumeMData.isAppOf ``Equiv.Perm.permMatrix
+    let At := if permuted then left.appArg! else left
+    -- Not the statement of the commands (another field, other clauses): not this route's goal.
+    unless isLUBody body do
+      saved.restore
+      return false
+    let unassigned ← witnesses.filterM fun w ↦ return !(← w.mvarId!.isAssigned)
+    -- Literal factors: say which clause is false, as `closeMatrix` does for a wrong inverse.
+    if unassigned.isEmpty then
+      let right := right.consumeMData
+      if right.isAppOfArity ``HMul.hMul 6 then
+        if let (some A, some L, some U) ← (do
+            return (← matrixLiteral? At, ← matrixLiteral? (right.getArg! 4),
+              ← matrixLiteral? (right.getArg! 5))) then
+          let n := A.rows
+          if [A.cols, L.rows, L.cols, U.rows, U.cols].all (· == n) && !permuted then
+            unless L.mul U == A do refute m!"cas: L * U is {(L.mul U).text}, not {A.text}"
+          let lower := (List.range L.rows).all fun i ↦ L.get i i = 1 &&
+            (List.range L.cols).all fun j ↦ j ≤ i || L.get i j = 0
+          let upper := (List.range U.rows).all fun i ↦
+            (List.range (min i U.cols)).all fun j ↦ U.get i j = 0
+          unless lower do refute m!"cas: L = {L.text} is not unit lower triangular"
+          unless upper do refute m!"cas: U = {U.text} is not upper triangular"
+    -- A permutation stated while the factors are quantified: the factors are computed for the
+    -- permutation of partial pivoting, which the stated one may differ from.
+    let mut statedPermutation : Option String := none
+    unless unassigned.isEmpty do
+      let some A ← matrixLiteral? At
+        | throwError "cas LU factorization: the matrix is not a literal with rational entries"
+      unless A.rows = A.cols do throwError "cas LU factorization: the matrix must be square"
+      let n := A.rows
+      let (swaps, L, U) ← match A.lu? permuted with
+        | .ok factors => pure factors
+        | .error (k, i) =>
+            throwError "cas LU factorization: {LinearAlgebra.luRefusal k i}; a permutation \
+              `σ.permMatrix ℚ * A` allows row exchanges"
+      let assign (e : Expr) (stx : TSyntax `term) : TacticM Unit := do
+        let e := (← instantiateMVars e).consumeMData
+        unless e.isMVar do return
+        let value ← Term.elabTermAndSynthesize stx (← inferType e)
+        unless ← isDefEq e value do
+          throwError "cas LU factorization: could not instantiate a factor"
+      let right := right.consumeMData
+      unless right.isAppOfArity ``HMul.hMul 6 do
+        throwError "cas LU factorization: expected a product `L * U`"
+      assign (right.getArg! 4) (← LinearAlgebra.matrixTerm L n n)
+      assign (right.getArg! 5) (← LinearAlgebra.matrixTerm U n n)
+      if permuted then
+        let σ := (left.getArg! 4).consumeMData.getArg! 3
+        unless (← instantiateMVars σ).consumeMData.isMVar do
+          statedPermutation := some (LinearAlgebra.permText swaps)
+        assign σ (← LinearAlgebra.permTerm swaps n)
+      for w in witnesses do
+        unless ← w.mvarId!.isAssigned do
+          throwError "cas LU factorization: a quantified variable is not a factor of the statement"
+    try
+      closeWith "LU factorization" (← LinearAlgebra.luTactic)
+    catch error =>
+      let some chosen := statedPermutation | throw error
+      throwError "cas LU factorization: the factors were computed for σ = {chosen}, the \
+        permutation of partial pivoting, and with the stated permutation they do not satisfy \
+        the statement; quantify σ with `∃` as well, or state L and U"
+    return true
+  catch error =>
+    saved.restore
+    throw error
+
 /-- `a ^ b % m = r` for natural numbers, by repeated squaring; `a⁻¹ = b` in `ZMod m` for a unit
 `a`, by `ZMod.inv_eq_of_mul_eq_one` with `a * b = 1` decided by the kernel; and `jacobiSym a n = j`
 for odd `n`, by `CAS.NumberTheory.Jacobi.jacobiSym_eq_of_loop`. -/
@@ -404,6 +526,7 @@ def closeOriented : TacticM Unit := withMainContext do
   let target := (← instantiateMVars (← getMainTarget)).consumeMData
   if ← closeNumber target then return
   if ← closeSumOrProduct target then return
+  if ← closeLU target then return
   let some (_, lhs, rhs) := target.eq? | throwError "cas: no algebra command states this goal"
   if ← closePolynomial lhs rhs then return
   if ← closeMatrix lhs rhs then return

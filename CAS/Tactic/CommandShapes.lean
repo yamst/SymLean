@@ -18,7 +18,9 @@ of bare `cas` builds with the algebra, matrix and number theory commands
 `Polynomial.natDegree`, `Inv.inv`, `Matrix.rank`, `Matrix.charpoly`, `Matrix.transpose`,
 `Matrix.trace`, `Matrix.mulVec`, `Real.Gamma`, `jacobiSym`, a finite sum or product, a modular
 power `a ^ b % m`, a coefficient `p.coeff n`, or a quotient or remainder `p / q`, `p % q` of
-polynomials, also under universal quantifiers. `ExactTactic` tries that route for these shapes in
+polynomials, also under universal quantifiers; and the LU and PLU factorizations of
+`#cas [luDecomposition]` and `#cas [pluDecomposition]`, also with their factors existentially
+quantified (`isFactorizationStatement`). `ExactTactic` tries that route for these shapes in
 its `algebraStatement` stage, after the determinant stage and the routes of higher priority but
 before its arithmetic routes would expand, for example, a modular power with a huge exponent. A
 refutation (`refute`) by that route or by a registered route ends the search.
@@ -64,12 +66,41 @@ def isAlgebraSide (e : Expr) : Bool :=
   algebraHeads.any (e.isAppOf ·) || isModularPower e || isPolynomialCoeff e ||
     isPolynomialDivision e
 
+/-- The clauses of a conjunction `P₁ ∧ P₂ ∧ …`, however it is parenthesized; `[P]` for another
+proposition. -/
+partial def conjuncts (e : Expr) : List Expr :=
+  let e := e.consumeMData
+  if e.isAppOfArity `And 2 then conjuncts (e.getArg! 0) ++ conjuncts (e.getArg! 1) else [e]
+
+/-- Whether the proposition is an equation between matrices with a product `_ * _` on a side. -/
+def isMatrixProductEq (e : Expr) : Bool :=
+  e.isAppOfArity `Eq 3 && (e.getArg! 0).consumeMData.isAppOfArity `Matrix 3 &&
+    ((e.getArg! 1).consumeMData.isAppOfArity `HMul.hMul 6 ||
+      (e.getArg! 2).consumeMData.isAppOfArity `HMul.hMul 6)
+
+/-- Whether the proposition has the shape of the theorem of `#cas [luDecomposition]` or
+`#cas [pluDecomposition]`, `left = L * U ∧ L.BlockTriangular b ∧ …`, possibly with the factors and
+the permutation existentially quantified, as in `∃ L U, A = L * U ∧ …`. -/
+partial def isFactorizationStatement (target : Expr) : Bool :=
+  let target := target.consumeMData
+  if target.isAppOfArity `Exists 2 then
+    match target.appArg!.consumeMData with
+    | .lam _ _ body _ => isFactorizationStatement body
+    | _ => false
+  else
+    -- In any order: an equation between matrices with a product on a side, and a triangularity.
+    let clauses := conjuncts target
+    clauses.length ≥ 2 && clauses.any isMatrixProductEq &&
+      clauses.any (·.isAppOf `Matrix.BlockTriangular)
+
 /-- Whether the proposition is a goal of the algebra route: an equation with a side that
 `isAlgebraSide` accepts, or such an equation under universal quantifiers (the finite sums and
-products over `Finset.range (n + c)` or `Finset.Icc 1 n`). -/
+products over `Finset.range (n + c)` or `Finset.Icc 1 n`), or an LU or PLU factorization
+(`isFactorizationStatement`). -/
 partial def isAlgebraStatement (target : Expr) : Bool :=
   let target := target.consumeMData
-  if let .forallE _ _ body _ := target then
+  if isFactorizationStatement target then true
+  else if let .forallE _ _ body _ := target then
     isAlgebraStatement body
   else match target.eq? with
     | some (_, lhs, rhs) => isAlgebraSide lhs || isAlgebraSide rhs

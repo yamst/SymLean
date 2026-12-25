@@ -2,7 +2,7 @@
 id = "linear-algebra"
 kind = "guide"
 title = "Linear algebra"
-summary = "Determinants, inverses, ranks, linear systems and eigenvalues of matrices with rational entries, each with a theorem about Mathlib’s `Matrix`."
+summary = "Determinants, inverses, ranks, linear systems, LU factorizations and eigenvalues of matrices with rational entries, each with a theorem about Mathlib’s `Matrix`."
 related_guides = ["numerics", "polynomials", "equations", "tactics"]
 tutorials = ["first-hour", "proving"]
 +++
@@ -23,6 +23,9 @@ You write matrices with rational entries in Mathlib’s own notation, such as `!
 - rowReduce
 - nullSpace
 - linearSolve
+### Factorizations
+- luDecomposition
+- pluDecomposition
 ### Eigenvalues
 - characteristicPolynomial
 - eigenvalues
@@ -48,4 +51,4 @@ example (a b c : ℝ) :
 
 One thing to watch is that Mathlib’s inverse is total. For a singular matrix `A⁻¹` is the zero matrix, so a theorem `A⁻¹ = 0` would be true and tell you nothing about an inverse. That’s why `inverse` proves `A.det = 0` for a singular matrix instead.
 
-The `#cas` modes take rational entries, so a determinant with variables, like the one above, goes in as a goal for `cas`. `eigenvalueBounds` takes symmetric matrices only, and `matrixPower` takes exponents up to 1000. `eigenvalues` and `eigenvectors` put no limit on the size of the matrix, but their proofs run with `maxHeartbeats`, Lean’s budget for one command, raised to at least one million, so a large matrix can take a long time or exhaust that budget. A factor of the characteristic polynomial of degree three or more comes from a squarefree decomposition and need not be irreducible.
+The `#cas` modes take rational entries, so a determinant with variables, like the one above, goes in as a goal for `cas`. `eigenvalueBounds` takes symmetric matrices only, and `matrixPower` takes exponents up to 1000. `eigenvalues` and `eigenvectors` put no limit on the size of the matrix, but their proofs run with `maxHeartbeats`, Lean’s budget for one command, raised to at least one million, so a large matrix can take a long time or exhaust that budget. `luDecomposition` and `pluDecomposition` put no limit on the size of the matrix either; their proofs run with `maxHeartbeats`, and with its default a 32 × 32 matrix factors in about a minute, while a 48 × 48 one exhausts it. A factor of the characteristic polynomial of degree three or more comes from a squarefree decomposition and need not be irreducible.
