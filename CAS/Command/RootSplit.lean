@@ -128,14 +128,15 @@ def numericRoots (cs : Array ℚ) : Array ComplexFloat := Id.run do
       zs := zs.set! i (ComplexFloat.sub zi (ComplexFloat.div (eval zi) denom))
   return zs
 
-/-- `N = k ^ 2 m` with `m` squarefree, by trial division up to the cube root and a square test on
-the cofactor, which then has at most two prime factors. -/
+/-- `N = k ^ 2 m` by trial division up to the cube root, and at most up to `10 ^ 6`, and a square
+test on the cofactor. An `m ≤ 10 ^ 18` is squarefree, since a cofactor in it has at most two prime
+factors and is not a square. -/
 def squareFactor (N : Nat) : Nat × Nat := Id.run do
   let mut k := 1
   let mut m := 1
   let mut rest := N
   let mut i := 2
-  while i * i * i ≤ rest do
+  while i * i * i ≤ rest && i ≤ 1000000 do
     if rest % i == 0 then
       let mut e := 0
       while rest % i == 0 do
@@ -147,7 +148,7 @@ def squareFactor (N : Nat) : Nat × Nat := Id.run do
   let s := rest.sqrt
   return if s * s == rest then (k * s, m) else (k, m * rest)
 
-/-- `√q = c √m` with `m` squarefree, for `q ≥ 0`. -/
+/-- `√q = c √m` for `q ≥ 0`, with `m` squarefree when `m ≤ 10 ^ 18` (`squareFactor`). -/
 def sqrtParts (q : ℚ) : ℚ × Nat :=
   let (a, m₁) := squareFactor q.num.natAbs
   let (b, m₂) := squareFactor q.den
@@ -293,7 +294,7 @@ structure Split where
   usedProvider : Bool
 
 /-- The roots of the monic quadratic `f = X ^ 2 + b X + c`, each of multiplicity `k`:
-`α ± γ √m` with `α = -b / 2`, `γ √m = √|α ^ 2 - c|` and `m` squarefree. -/
+`α ± γ √m` with `α = -b / 2` and `γ √m = √|α ^ 2 - c|` from `sqrtParts`. -/
 def quadraticRoots (f : Dense) (k : Nat) : List (CharRoot × Nat) :=
   let α := -(f.getD 1 0) / 2
   let q := α * α - f.getD 0 0

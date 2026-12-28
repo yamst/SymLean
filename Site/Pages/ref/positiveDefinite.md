@@ -4,7 +4,7 @@ kind = "mode"
 title = "positiveDefinite"
 summary = "Whether a square matrix with rational entries is positive definite, with a theorem about Mathlib’s `Matrix.PosDef` either way."
 forms = ["CAS.Command.casPositiveDefiniteCommand"]
-see_also = ["eigenvalueBounds", "eigenvalues", "transpose", "det", "luDecomposition"]
+see_also = ["eigenvalueBounds", "eigenvalues", "transpose", "det", "luDecomposition", "ldlDecomposition", "choleskyDecomposition"]
 tutorials = ["proving"]
 +++
 

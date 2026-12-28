@@ -135,9 +135,9 @@ as `x ≠ 0` for `Real.log x`, takes the evidence from `cas using h`; a nested d
 only at the point. When every route fails, the goal is unchanged and the message lists what each
 route tried; the failure does not show that the goal is false. A route that proves the goal false
 ends the search instead and says so: the algebra route when the computed value differs from the
-stated one or a clause of an LU factorization is false, the routes for quadratic functions when the
-goal fails at a point that they find, the routes for series, probabilities and quantiles when the
-bounds of the value contradict the goal, and the sign route when the certified sign of `a - b`
+stated one or a clause of a matrix factorization is false, the routes for quadratic functions when
+the goal fails at a point that they find, the routes for series, probabilities and quantiles when
+the bounds of the value contradict the goal, and the sign route when the certified sign of `a - b`
 contradicts the goal and every local is a local definition.
 
 ## Options

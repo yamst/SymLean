@@ -4,7 +4,7 @@ kind = "mode"
 title = "luDecomposition"
 summary = "The factorization A = L U of a square matrix with rational entries, without row exchanges, with L unit lower triangular and U upper triangular."
 forms = ["CAS.Command.casLUDecompositionCommand"]
-see_also = ["pluDecomposition", "rowReduce", "det", "positiveDefinite"]
+see_also = ["pluDecomposition", "ldlDecomposition", "rowReduce", "det", "positiveDefinite"]
 tutorials = ["proving"]
 +++
 

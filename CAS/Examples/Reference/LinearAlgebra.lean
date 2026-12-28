@@ -746,7 +746,7 @@ example : ∃ L U : Matrix (Fin 2) (Fin 2) ℚ, !![2, 1; 4, 5] = L * U ∧
 /--
 error: cas could not prove this statement of a `#cas` command.
 Command theorem route:
-  cas LU factorization: quantify the permutation, if there is one, and both factors by `∃`, and
+  cas LU factorization: quantify every factor, and the permutation if there is one, by `∃`, and
   nothing else, or write all of them out
 -/
 #guard_msgs (error, whitespace := lax, substring := true) in
@@ -758,7 +758,8 @@ example : ∃ U : Matrix (Fin 2) (Fin 2) ℚ, !![2, 1; 4, 5] = !![1, 0; 2, 1] * 
 /--
 error: cas could not prove this statement of a `#cas` command.
 Command theorem route:
-  cas LU factorization: expected `A = L * U` or `σ.permMatrix ℚ * A = L * U` for matrices over `ℚ`
+  cas matrix factorization: expected `A = L * U`, `σ.permMatrix ℚ * A = L * U` or
+  `A = L * diagonal d * Lᵀ` for matrices over `ℚ`, or `A = L * Lᵀ` over `ℝ`
 -/
 #guard_msgs (error, whitespace := lax, substring := true) in
 example : ∃ L U : Matrix (Fin 2) (Fin 2) ℝ, !![2, 1; 4, 5] = L * U ∧

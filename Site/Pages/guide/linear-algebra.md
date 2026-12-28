@@ -2,7 +2,7 @@
 id = "linear-algebra"
 kind = "guide"
 title = "Linear algebra"
-summary = "Determinants, inverses, ranks, linear systems, LU factorizations and eigenvalues of matrices with rational entries, and linear systems with real entries to a proved error, each with a theorem about Mathlib’s `Matrix`."
+summary = "Determinants, inverses, ranks, linear systems, factorizations and eigenvalues of matrices with rational entries, and linear systems with real entries to a proved error, each with a theorem about Mathlib’s `Matrix`."
 related_guides = ["numerics", "polynomials", "equations", "tactics"]
 tutorials = ["first-hour", "proving"]
 +++
@@ -27,6 +27,8 @@ You write matrices with rational entries in Mathlib’s own notation, such as `!
 ### Factorizations
 - luDecomposition
 - pluDecomposition
+- ldlDecomposition
+- choleskyDecomposition
 ### Eigenvalues
 - characteristicPolynomial
 - eigenvalues
@@ -66,4 +68,4 @@ The entries may also contain parameters when the question is where the eigenvalu
 #cas [stable] !![0, 1; -k, -b]
 ```
 
-Apart from these stability tests, `linearSolve` with `digits`, `leastSquares` and the modes for Markov chains, the `#cas` modes take rational entries, so a determinant with variables, like the one above, goes in as a goal for `cas`. `eigenvalueBounds` takes symmetric matrices only, and `matrixPower` takes exponents up to 1000. `eigenvalues` and `eigenvectors` put no limit on the size of the matrix, but their proofs run with `maxHeartbeats`, Lean’s budget for one command, raised to at least one million, so a large matrix can take a long time or exhaust that budget. A factor of the characteristic polynomial of degree three or more comes from a squarefree decomposition and need not be irreducible.
+Apart from these stability tests, `linearSolve` with `digits`, `leastSquares` and the modes for Markov chains, the `#cas` modes take rational entries, so a determinant with variables, like the one above, goes in as a goal for `cas`. `eigenvalueBounds` and `ldlDecomposition` take symmetric matrices only, `choleskyDecomposition` takes positive definite ones, and `matrixPower` takes exponents up to 1000. `eigenvalues` and `eigenvectors` put no limit on the size of the matrix, but their proofs run with `maxHeartbeats`, Lean’s budget for one command, raised to at least one million, so a large matrix can take a long time or exhaust that budget. A factor of the characteristic polynomial of degree three or more comes from a squarefree decomposition and need not be irreducible.

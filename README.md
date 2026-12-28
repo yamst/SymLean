@@ -141,7 +141,9 @@ Every mode has a page with examples in the
   See the [guide](https://lean-dojo.github.io/SymLean/docs/guide/equations.html).
 - **Matrices.** `det`, `inverse`, `matrixRank`, `rowReduce`, `linearSolve` and `nullSpace`, each a
   theorem about Mathlib's definitions. `linearSolve` describes every solution.
-  `luDecomposition` and `pluDecomposition` give `A = L U` and, with partial pivoting, `P A = L U`.
+  `luDecomposition` and `pluDecomposition` give `A = L U` and, with partial pivoting, `P A = L U`;
+  `ldlDecomposition` gives `A = L D Lᵀ` over ℚ, and `choleskyDecomposition` `A = L Lᵀ` over ℝ with
+  exact square roots.
   See the [guide](https://lean-dojo.github.io/SymLean/docs/guide/linear-algebra.html).
 - **Eigenvalues.** Exact eigenvalues with their multiplicities and a proof that there are no others,
   eigenvectors, characteristic polynomials, and `positiveDefinite` from an exact $L D L^T$
@@ -411,9 +413,10 @@ Here's what we use, and where it comes from :)
   *The Theory of Matrices* 2, Chapter XV (1959).
 - **The Faddeev–LeVerrier recursion**, for `characteristicPolynomial`, `stable` and
   `schurStable`: Hou, [SIAM Review 1998](https://doi.org/10.1137/S003614459732076X).
-- **LU factorization**, for `luDecomposition` and `pluDecomposition`, and **$L D L^T$
-  factorization**, the certificate of `positiveDefinite`: Golub and Van Loan, *Matrix
-  Computations* ([2013](https://doi.org/10.56021/9781421407944)).
+- **LU factorization**, for `luDecomposition` and `pluDecomposition`, **$L D L^T$ factorization**,
+  for `ldlDecomposition` and the certificate of `positiveDefinite`, and **Cholesky factorization**,
+  for `choleskyDecomposition`: Golub and Van Loan, *Matrix Computations*
+  ([2013](https://doi.org/10.56021/9781421407944)).
 - **Interval arithmetic** with subdivision and the monotonicity test, for `cega`: Moore, Kearfott
   and Cloud ([2009](https://doi.org/10.1137/1.9780898717716)); Hansen, [Numer. Math. 1980](https://doi.org/10.1007/BF01396702).
 - **The Krawczyk operator**, for enclosures of roots and of zeros of systems: Krawczyk, [Computing

@@ -84,6 +84,14 @@ def QMatrix.plu (A : QMatrix) : Array (Nat × Nat) × QMatrix × QMatrix := Id.r
       U := U.set! i (U[i]!.zipWith (· - f * ·) U[k]!)
   return (swaps, L.mapIdx fun i row ↦ row.set! i 1, U)
 
+/-- The command that factors a square matrix `A` which a factorization mode refuses:
+`#cas [ldlDecomposition] A` if `A` is symmetric and has that factorization, and otherwise
+`#cas [pluDecomposition] A`, which factors every square matrix. -/
+def QMatrix.alternative (A : QMatrix) : String :=
+  let mode := if A.asymmetricEntry?.isNone && A.lu.toBool then "ldlDecomposition"
+    else "pluDecomposition"
+  s!"#cas [{mode}] {A.text}"
+
 /-- The permutation `σ : Equiv.Perm (Fin n)` with `σ.permMatrix ℚ * A = P A` for the row
 exchanges `swaps` of `QMatrix.plu`: `Equiv.swap k₀ p₀ * Equiv.swap k₁ p₁ * …`, and `1` without
 exchanges. Row `i` of `σ.permMatrix ℚ * A` is row `σ i` of `A`, so exchanging rows `k` and `p`
@@ -95,20 +103,26 @@ def permTerm (swaps : Array (Nat × Nat)) (n : Nat) : TermElabM (TSyntax `term) 
     σ ← `($σ * Equiv.swap $(← finTerm k n) $(← finTerm p n))
   `(($σ : Equiv.Perm (Fin $(natTerm n))))
 
+/-- Read the square matrix `input` and factor it by `factor`, for the mode `name`. A refusal offers
+`QMatrix.alternative` in place of the command. -/
+def factorSquare {α : Type} (name : String) (factor : QMatrix → Except String α) (input : Syntax) :
+    CommandElabM (QMatrix × α) := do
+  let A ← parseQMatrix input
+  unless A.rows = A.cols do throwErrorAt input "{name}: the matrix must be square"
+  match factor A with
+  | .ok factors => return (A, factors)
+  | .error reason =>
+      let command ← getRef
+      liftCoreM <| Lean.Meta.Tactic.TryThis.addSuggestion command
+        { suggestion := .string A.alternative } (origSpan? := command)
+      throwErrorAt input "{name}: {reason}"
+
 /-- Run `#cas [luDecomposition] A`, or with `pivoting`, `#cas [pluDecomposition] A`. -/
 def logLU (ref : Syntax) (pivoting : Bool) (input : Syntax) : CommandElabM Unit := do
   let name := if pivoting then "pluDecomposition" else "luDecomposition"
-  let A ← parseQMatrix input
-  unless A.rows = A.cols do throwErrorAt input "{name}: the matrix must be square"
+  let (A, swaps, L, U) ← factorSquare name
+    (fun A ↦ if pivoting then .ok A.plu else (#[], ·) <$> A.lu) input
   let n := A.rows
-  let (swaps, L, U) ← if pivoting then pure A.plu else match A.lu with
-    | .ok factors => pure (#[], factors)
-    | .error reason =>
-        -- The same matrix factors once rows are exchanged.
-        let command ← getRef
-        liftCoreM <| Lean.Meta.Tactic.TryThis.addSuggestion command
-          { suggestion := .string s!"#cas [pluDecomposition] {A.text}" } (origSpan? := command)
-        throwErrorAt input "{name}: {reason}"
   let (proposition, proof) ← liftTermElabM do
     let At ← matrixTerm A n n
     let Lt ← matrixTerm L n n
@@ -188,8 +202,8 @@ the goal false when a clause fails, with the product of the factors when it is n
 
 ## See also
 Mathematica `LUDecomposition`, SymPy `Matrix.LUdecomposition`. The modes `pluDecomposition`,
-`rowReduce`, `det` and `positiveDefinite`, whose certificate is the factorization `A = L D Lᵀ` of
-a symmetric matrix.
+`rowReduce`, `det` and `ldlDecomposition`, the factorization `A = L D Lᵀ` of a symmetric matrix,
+which is also the certificate of `positiveDefinite`.
 
 ## Possible issues
 ```lean

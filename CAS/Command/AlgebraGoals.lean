@@ -8,7 +8,7 @@ module
 
 public import CAS.Command.Algebra.PolynomialAlgebra
 public import CAS.Command.Gamma
-public import CAS.Command.LinearAlgebra.Decomposition
+public import CAS.Command.LinearAlgebra.Cholesky
 public import CAS.Command.LinearAlgebra.Eigen
 public import CAS.Command.NumberTheory.Modular
 public import CAS.Command.Product
@@ -33,8 +33,9 @@ goal:
   `A.rank = r` over a field; `A.charpoly = p` over `ℚ`; and equations between closed matrix
   expressions (transposes, traces, powers, products), by kernel evaluation over `ℤ`, `ℚ` and
   `ZMod n` and entry by entry with `norm_num` over other rings;
-* LU and PLU factorizations of a literal matrix over `ℚ`, as `#cas [luDecomposition]` and
-  `#cas [pluDecomposition]` state them, or with `∃ L U` or `∃ σ L U` in front (`closeLU`);
+* factorizations of a literal matrix, as `#cas [luDecomposition]`, `#cas [pluDecomposition]` and
+  `#cas [ldlDecomposition]` state them over `ℚ` and `#cas [choleskyDecomposition]` over `ℝ`, or with
+  the factors under `∃` (`closeFactorization`);
 * for natural numbers: `a ^ b % m = r` (repeated squaring, whose cost grows with the number of
   digits of the exponent);
 * `a⁻¹ = b` in `ZMod m` for a unit `a`, from `a * b = 1` evaluated by the kernel, and
@@ -51,6 +52,7 @@ The proofs are those of the commands, applied to the goal's own terms: `Algebra.
 `LinearAlgebra.inverseTactic` of `CAS/Command/LinearAlgebra/Basic.lean`,
 `LinearAlgebra.rankProof` of `CAS/Command/LinearAlgebra/RowReduce.lean`,
 `LinearAlgebra.charpolyTactic` of `CAS/Command/LinearAlgebra/Eigen.lean`,
+`LinearAlgebra.choleskyTactic` of `CAS/Command/LinearAlgebra/Cholesky.lean`,
 `NumberTheory.powModProof` of `CAS/Command/NumberTheory/Basic.lean` (Mathlib's `evalNatPowMod`)
 through `CAS.NumberTheory.pow_mod_eq_of_eq`, `CAS.NumberTheory.Jacobi.jacobiSym_eq_of_loop` of
 `CAS/NumberTheory/Jacobi.lean`, and `Gamma.value?` and `Gamma.factScript` of
@@ -63,8 +65,9 @@ with the statement `lhs = v` (`CommandShapes.refute`), after which bare `cas` tr
 When one of the two proofs fails, or the context has a hypothesis, which may prove the goal, the
 route fails as any other does. So the value never decides anything by itself. The matrix
 arithmetic, for instance, runs on rational numbers, or on residues for `ZMod p` (`reduction`),
-and the value it gives over a ring in which it means nothing has no proof. An LU factorization with
-a false clause is refused in the same way, once the kernel evaluates its negation (`refuteFactors`).
+and the value it gives over a ring in which it means nothing has no proof. A factorization with a
+false clause is refused in the same way, once the kernel has checked a proof of its negation
+(`refuteFactors`).
 
 Each proof is an ordinary term, and the caller of the route validates the proof assigned to the
 goal (`ProofCarrier.attemptClosingMainGoal`); nothing computed here is trusted.
@@ -124,6 +127,12 @@ def reduction (K : Expr) : ℚ → ℚ :=
   | some p => if p < 2 then id else QMatrix.residue p
   | none => id
 
+/-- The entries of a vector literal `![…]` that are rational numerals, read without their type. -/
+def vectorLiteral? (e : Expr) : MetaM (Option (Array ℚ)) := do
+  let some entries := Tactic.RealExpression.vectorEntries? e | return none
+  let values ← entries.mapM Tactic.Classify.rationalLiteral?
+  return (values.mapM id).map (·.toArray)
+
 /-- The rows of a matrix literal `!![…]` whose entries are rational numerals. The numerals are read
 without the entry ring. -/
 def matrixLiteral? (e : Expr) : MetaM (Option QMatrix) := do
@@ -133,11 +142,7 @@ def matrixLiteral? (e : Expr) : MetaM (Option QMatrix) := do
   let some rows := Tactic.RealExpression.vectorEntries? v | return none
   let mut out : QMatrix := #[]
   for row in rows do
-    let some entries := Tactic.RealExpression.vectorEntries? row | return none
-    let mut values : Array ℚ := #[]
-    for entry in entries do
-      let some q ← Tactic.Classify.rationalLiteral? entry | return none
-      values := values.push q
+    let some values ← vectorLiteral? row | return none
     out := out.push values
   if out.isEmpty || !(out.all (·.size == out[0]!.size)) then return none
   return some out
@@ -376,83 +381,120 @@ def closeMatrix (lhs rhs : Expr) : TacticM Bool := do
     return true
   return false
 
-/-- Refute the factorization `body` with factors written out by a proof of its negation, which the
-kernel evaluates. The message states the negation of the first false clause, or when that is the
-equation `equation`, that the product `product` of the factors is `value?`. Returns when `body` is
-not refuted. -/
-def refuteFactors (body equation product : Expr) (value? : Option QMatrix) : TacticM Unit := do
-  let prove? (statement : TSyntax `term) : TacticM (Option Expr) := do
-    try CAS.Tactic.KernelReadBack.withSuppressedMessagesMeta <| Term.TermElabM.run' do
-      some <$> elabCheckedProof "LU factorization" statement (← `(by decide +kernel))
-    catch _ => return none
-  let some negation ← prove? (← `(¬ $(← Term.exprToSyntax body))) | return
-  for clause in conjuncts body do
-    let some falsity ← prove? (← `(¬ $(← Term.exprToSyntax clause))) | continue
-    let some value := if clause == equation then value? else none
-      | refute "LU factorization" body negation falsity
-    let computed? ← prove? (← `($(← Term.exprToSyntax product) =
-      $(← LinearAlgebra.matrixTerm value value.rows value.cols)))
-    refute "LU factorization" body negation (computed?.getD falsity)
+/-- The value of a product of the matrices of size `n` that `matrixValue?` reads, of their
+transposes and of matrices `Matrix.diagonal ![a, b, …]`. -/
+partial def productValue? (n : Nat) (e : Expr) : MetaM (Option QMatrix) := do
+  match_expr e.consumeMData with
+  | HMul.hMul _ _ _ _ A B =>
+    let (some A, some B) := (← productValue? n A, ← productValue? n B) | return none
+    return some (A.mul B)
+  | Matrix.transpose _ _ _ A => return (← productValue? n A).map (·.transpose)
+  | Matrix.diagonal _ _ _ _ d =>
+    return (← vectorLiteral? d).map ((QMatrix.identity n).zipWith fun row a ↦ row.map (a * ·))
+  | _ => matrixValue? n e
 
-/-- The LU and PLU factorizations of a matrix `A` over `ℚ` that
-`CAS.Tactic.CommandShapes.isFactorizationStatement` recognizes, by kernel evaluation:
-`A = L * U` or `σ.permMatrix ℚ * A = L * U`, either way round, with the conditions on `L` and `U`
-that `#cas [luDecomposition]` states or some of them. Factors written out are checked, and refuted
-by `refuteFactors`. When the permutation and both factors are quantified by `∃`, in any order, they
-are those that the `#cas` modes find (`QMatrix.lu`, `QMatrix.plu`). -/
-def closeLU (target : Expr) : TacticM Bool := do
+/-- Refute the factorization `body` with factors written out by its first clause whose negation
+`refutation` proves. The message states that negation, or when the clause is the equation
+`equation`, that the product `product` of the factors is `value?`, if the kernel evaluates it to
+that. Returns when no clause is refuted. -/
+def refuteFactors (description : String) (refutation : TSyntax `tactic)
+    (body equation product : Expr) (value? : Option QMatrix) : TacticM Unit := do
+  let prove? (statement : TSyntax `term) (tactic : TSyntax `tactic) : TacticM (Option Expr) := do
+    try CAS.Tactic.KernelReadBack.withSuppressedMessagesMeta <| Term.TermElabM.run' do
+      some <$> elabCheckedProof description statement (← `(by $tactic:tactic))
+    catch _ => return none
+  for clause in conjuncts body do
+    let some falsity ← prove? (← `(¬ $(← Term.exprToSyntax clause))) refutation | continue
+    let some negation ← prove? (← `(¬ $(← Term.exprToSyntax body)))
+      (← `(tactic| (
+        intro h
+        casesm* _ ∧ _
+        refine $(← Term.exprToSyntax falsity) ?_
+        cas_assumption))) | return
+    let some value := if clause == equation then value? else none
+      | refute description body negation falsity
+    let computed? ← prove? (← `($(← Term.exprToSyntax product) =
+      $(← LinearAlgebra.matrixTerm value value.rows value.cols))) (← LinearAlgebra.kernelDecide)
+    refute description body negation (computed?.getD falsity)
+
+/-- The factorizations of a matrix `A` that `CAS.Tactic.CommandShapes.isFactorizationStatement`
+recognizes: `A = L * U`, `σ.permMatrix ℚ * A = L * U` and `A = L * Matrix.diagonal d * L.transpose`
+over `ℚ`, by kernel evaluation, and `A = L * L.transpose` over `ℝ`, by
+`LinearAlgebra.choleskyTactic`. The equation may be either way round, with the conditions on the
+factors that the `#cas` mode of the factorization states or some of them. Factors written out are
+checked, and refuted by `refuteFactors`. When all of the factors, and the permutation if there is
+one, are quantified by `∃`, in any order, they are those that the mode finds (`QMatrix.lu`,
+`QMatrix.plu`, `QMatrix.ldlFactors`, `QMatrix.cholesky`). -/
+def closeFactorization (target : Expr) : TacticM Bool := do
   unless isFactorizationStatement target do return false
   let mut body := target
   let mut witnesses := #[]
   while body.isAppOfArity ``Exists 2 do
     witnesses := witnesses.push (← mkFreshExprMVar (body.getArg! 0))
     body := ((body.getArg! 1).beta #[witnesses.back!]).consumeMData
-  let isPermuted (e : Expr) := e.isAppOfArity ``HMul.hMul 6 &&
-    (e.getArg! 4).consumeMData.isAppOf ``Equiv.Perm.permMatrix
-  let isFactors (e : Expr) := e.isAppOfArity ``HMul.hMul 6 && !isPermuted e
+  let isProduct (e : Expr) := e.isAppOfArity ``HMul.hMul 6
+  let left (e : Expr) := (e.getArg! 4).consumeMData
+  let right (e : Expr) := (e.getArg! 5).consumeMData
+  let isPermuted (e : Expr) := isProduct e && (left e).isAppOf ``Equiv.Perm.permMatrix
+  let isFactors (e : Expr) := isProduct e && !isPermuted e
+  let isLDL (e : Expr) := (right e).isAppOf ``Matrix.transpose && isProduct (left e) &&
+    (right (left e)).isAppOf ``Matrix.diagonal
+  let isCholesky (e : Expr) := (right e).isAppOf ``Matrix.transpose && !isLDL e
   let equation? ← (conjuncts body).findSomeM? fun e ↦ do
     let some (type, lhs, rhs) := e.eq? | return none
     let (lhs, rhs) := (lhs.consumeMData, rhs.consumeMData)
-    let (left, product) := if isFactors rhs then (lhs, rhs) else (rhs, lhs)
+    let (matrix, product) := if isFactors rhs then (lhs, rhs) else (rhs, lhs)
     unless isFactors product do return none
     let_expr Matrix m _ K := ← whnfR type | return none
-    unless ← Elaboration.DefEq.agree K (mkConst ``Rat) do return none
+    -- The square roots of Cholesky's `L` are real, and the other factors are rational.
+    let real ← pure (isCholesky product) <&&> Elaboration.DefEq.agree K (mkConst ``Real)
+    unless real || (witnesses.isEmpty || !isCholesky product) &&
+      (← Elaboration.DefEq.agree K (mkConst ``Rat)) do return none
     let some n ← CAS.Tactic.KernelReadBack.finBound? m | return none
-    return (← natValue? (← whnfD n)).map ((e, left, product, ·))
-  let some (equation, left, product, n) := equation?
-    | throwError "cas LU factorization: expected `A = L * U` or `σ.permMatrix ℚ * A = L * U` \
-        for matrices over `ℚ`"
-  let L := (product.getArg! 4).consumeMData
-  let U := (product.getArg! 5).consumeMData
-  let script ← `(tactic| first
+    return (← natValue? (← whnfD n)).map ((e, matrix, product, real, ·))
+  let some (equation, matrix, product, real, n) := equation?
+    | throwError "cas matrix factorization: expected `A = L * U`, `σ.permMatrix ℚ * A = L * U` or \
+        `A = L * diagonal d * Lᵀ` for matrices over `ℚ`, or `A = L * Lᵀ` over `ℝ`"
+  let description := if isLDL product then "LDLᵀ factorization"
+    else if isCholesky product then "Cholesky factorization" else "LU factorization"
+  let script ← if real then LinearAlgebra.choleskyTactic else `(tactic| first
     | decide +kernel
     | fail "evaluation did not prove the statement: a clause is false for these factors, or an \
         entry is not a rational number")
   if witnesses.isEmpty then
-    let (Lv?, Uv?) := (← matrixValue? n L, ← matrixValue? n U)
-    try closeWith "LU factorization" script
+    try closeWith description script
     catch error =>
-      refuteFactors body equation product (do return (← Lv?).mul (← Uv?))
+      let refutation ← if real then LinearAlgebra.choleskyRefutation else LinearAlgebra.kernelDecide
+      refuteFactors description refutation body equation product (← productValue? n product)
       throw error
     return true
-  let pivoting := isPermuted left
-  let some A ← matrixValue? n (if pivoting then left.appArg! else left)
-    | throwError "cas LU factorization: the matrix is not a literal with rational entries"
-  unless A.rows = A.cols do throwError "cas LU factorization: the matrix must be square"
-  let (swaps, Lv, Uv) ← if pivoting then pure A.plu else match A.lu with
-    | .ok factors => pure (#[], factors)
-    | .error reason => throwError "cas LU factorization: {reason}"
-  let mut values :=
-    [(L, ← LinearAlgebra.matrixTerm Lv n n), (U, ← LinearAlgebra.matrixTerm Uv n n)]
-  if pivoting then
-    let σ := ((left.getArg! 4).consumeMData.getArg! 3).consumeMData
-    values := (σ, ← LinearAlgebra.permTerm swaps n) :: values
+  let pivoting := isPermuted matrix
+  let some A ← matrixValue? n (if pivoting then right matrix else matrix)
+    | throwError "cas {description}: the matrix is not a literal with rational entries"
+  unless A.rows = A.cols do throwError "cas {description}: the matrix must be square"
+  let orRefuse {α : Type} : Except String α → TacticM α
+    | .ok factors => pure factors
+    | .error reason => throwError "cas {description}: {reason}"
+  let (L, R) := (left product, right product)
+  let values ← if real then
+      pure [(L, ← LinearAlgebra.surdMatrixTerm (← orRefuse A.cholesky))]
+    else if isLDL product then do
+      let (Lv, d) ← orRefuse A.ldlFactors
+      pure [(left L, ← LinearAlgebra.matrixTerm Lv n n),
+        ((right L).appArg!.consumeMData, ← LinearAlgebra.vectorTerm d)]
+    else do
+      let (swaps, Lv, Uv) ← if pivoting then pure A.plu else (#[], ·) <$> orRefuse A.lu
+      let factors :=
+        [(L, ← LinearAlgebra.matrixTerm Lv n n), (R, ← LinearAlgebra.matrixTerm Uv n n)]
+      if !pivoting then pure factors else
+        let σ := ((left matrix).getArg! 3).consumeMData
+        pure ((σ, ← LinearAlgebra.permTerm swaps n) :: factors)
   -- The quantified variables have to be exactly the permutation and the factors.
   let some terms := if values.all (witnesses.contains ·.1) then witnesses.mapM (values.lookup ·)
       else none
-    | throwError "cas LU factorization: quantify the permutation, if there is one, and both \
-        factors by `∃`, and nothing else, or write all of them out"
-  closeWith "LU factorization" (← `(tactic| (refine ⟨$terms,*, ?_⟩; $script:tactic)))
+    | throwError "cas {description}: quantify every factor, and the permutation if there is one, \
+        by `∃`, and nothing else, or write all of them out"
+  closeWith description (← `(tactic| (refine ⟨$terms,*, ?_⟩; $script:tactic)))
   return true
 
 /-- `a ^ b % m = r` for natural numbers, by repeated squaring; `a⁻¹ = b` in `ZMod m` for a unit
@@ -595,7 +637,7 @@ def closeOriented : TacticM Unit := withMainContext do
   let target := (← instantiateMVars (← getMainTarget)).consumeMData
   if ← closeNumber target then return
   if ← closeSumOrProduct target then return
-  if ← closeLU target then return
+  if ← closeFactorization target then return
   let some (_, lhs, rhs) := target.eq? | throwError "cas: no algebra command states this goal"
   if ← closePolynomial lhs rhs then return
   if ← closeMatrix lhs rhs then return

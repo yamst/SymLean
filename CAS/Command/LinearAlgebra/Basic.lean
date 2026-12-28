@@ -34,7 +34,7 @@ literals (`kernelDecide`, `detTactic`) are built here too.
 
 Nothing computed here is trusted. The commands state their results about Mathlib's
 `Matrix (Fin m) (Fin n) ℚ` and prove them in `CAS/Command/LinearAlgebra/Operations.lean`,
-`CAS/Command/LinearAlgebra/Decomposition.lean`,
+`CAS/Command/LinearAlgebra/Decomposition.lean`, `CAS/Command/LinearAlgebra/Cholesky.lean`,
 `CAS/Command/LinearAlgebra/RowReduce.lean`, `CAS/Command/LinearAlgebra/Eigen.lean` and
 `CAS/Command/Matrix.lean`: equations between matrix literals by kernel evaluation
 (`decide +kernel`), determinants by Mathlib's `norm_det`, null spaces and solution sets by

@@ -55,7 +55,7 @@ SymLean only ever sets that option to `false` (`CAS/Tactic/ProofCarrier.lean`, a
   theorem is. A `#cas [sign]` report prints its enclosure and the size of its certificate the
   same way: the kernel checked the certificate, not the printed text.
 - The refutations of bare `cas`. A route that computes another value than the stated one or
-  evaluates a clause of an LU factorization to false, bounds that contradict the goal, or a point
+  finds a clause of a matrix factorization false, bounds that contradict the goal, or a point
   where it fails, makes `cas` fail with "this goal is false" and the statement it proved, such as
   the rank of the matrix. It does so only when the kernel has accepted a proof of the negation of
   the goal for all values of the locals, `¬ ∀ x …, goal`, or of `¬ goal` when every local is a

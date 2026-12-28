@@ -67,7 +67,7 @@ The route closes these goals:
   equations, and for `∃! x, x ∈ Set.Icc a b ∧ f x = g x`, from the certificate of
   `#cas [findRoot]` (`Verified.Expr.existsUnique_root_of_rootCheck`);
 * the goals of the algebra, matrix and number theory commands (polynomial gcds and divisions in
-  `ℚ[X]`, inverses, ranks, characteristic polynomials and LU factorizations of matrix literals,
+  `ℚ[X]`, inverses, ranks, characteristic polynomials and factorizations of matrix literals,
   modular powers, inverses in `ZMod m`, Jacobi symbols, finite sums and products, Gamma values), by
   `CAS.Command.AlgebraGoals.close`.
 

@@ -731,6 +731,20 @@ The same questions as in the reference of the modes. -/
 #guard_msgs (whitespace := lax, substring := true) in
 #cas [dimensionless ℓ : L, g : L/T^2, m : M] (t : T)
 
+/-! ## Square roots in a matrix
+
+The proof of a Cholesky factorization goes entry by entry. Comparing two different entries must not
+unfold the real numbers, which an ordinary file can do and which exceeds `maxHeartbeats`. -/
+
+/-- Output (Cholesky factorization): L = !![√2, 0; √2/2, √6/2] -/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [choleskyDecomposition] !![2, 1; 1, 2]
+
+example : ∃ L : Matrix (Fin 3) (Fin 3) ℝ,
+    !![2/3, 8/9, 0; 8/9, 167/27, 4/3; 0, 4/3, 13/9] = L * L.transpose ∧
+    L.IsLowerTriangular ∧ ∀ i, 0 < L i i := by
+  cas
+
 /-! ## Proofs with a metavariable -/
 
 /-- info: false -/
