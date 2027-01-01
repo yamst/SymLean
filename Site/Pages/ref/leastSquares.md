@@ -4,7 +4,7 @@ kind = "mode"
 title = "leastSquares"
 summary = "All vectors $x$ for which $A x$ is closest to $b$, exactly, also for dependent columns and for entries with parameters."
 forms = ["CAS.Command.casLeastSquaresCommand"]
-see_also = ["linearSolve", "fit", "minimize", "matrixRank"]
+see_also = ["linearSolve", "fit", "minimize", "matrixRank", "qrDecomposition"]
 guide = "linear-algebra"
 tutorials = ["proving"]
 +++

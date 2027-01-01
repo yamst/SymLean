@@ -304,7 +304,7 @@ theorem leastSquares_line (x : Fin 2 → ℝ) :
 
 ## See also
 Mathematica `LeastSquares`, NumPy `lstsq`. The modes `linearSolve` for an exact solution, `fit` for
-a model with named unknowns, and `minimize`.
+a model with named unknowns, `minimize` and `qrDecomposition`.
 
 ## Possible issues
 ```lean

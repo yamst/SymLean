@@ -81,10 +81,10 @@ partial def conjuncts (proposition : Expr) : Array Expr :=
   else #[proposition]
 
 /-- Whether the proposition states a matrix factorization, as `#cas [luDecomposition]`,
-`#cas [pluDecomposition]`, `#cas [ldlDecomposition]` and `#cas [choleskyDecomposition]` do: a
-conjunction, possibly under `∃`, of clauses in any order with an equation that has a product on a
-side, and a triangularity, `M.IsLowerTriangular`, `M.IsUpperTriangular` or the
-`M.BlockTriangular b` that they abbreviate. -/
+`#cas [pluDecomposition]`, `#cas [ldlDecomposition]`, `#cas [choleskyDecomposition]` and
+`#cas [qrDecomposition]` do: a conjunction, possibly under `∃`, of clauses in any order with an
+equation that has a product on a side, and a triangularity, `M.IsLowerTriangular`,
+`M.IsUpperTriangular` or the `M.BlockTriangular b` that they abbreviate. -/
 partial def isFactorizationStatement (target : Expr) : Bool :=
   let target := target.consumeMData
   if target.isAppOfArity `Exists 2 then

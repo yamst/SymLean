@@ -4,7 +4,7 @@ kind = "mode"
 title = "choleskyDecomposition"
 summary = "The Cholesky factorization A = L Lᵀ over ℝ of a positive definite matrix with rational entries, with the square roots in L written exactly."
 forms = ["CAS.Command.casCholeskyDecompositionCommand"]
-see_also = ["ldlDecomposition", "positiveDefinite", "luDecomposition"]
+see_also = ["ldlDecomposition", "positiveDefinite", "luDecomposition", "qrDecomposition"]
 tutorials = ["proving"]
 +++
 

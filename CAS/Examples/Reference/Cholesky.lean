@@ -275,7 +275,8 @@ example : ∃ L : Matrix (Fin 2) (Fin 2) ℝ, !![1, 2; 2, 1] = L * L.transpose �
 error: cas could not prove this statement of a `#cas` command.
 Command theorem route:
   cas matrix factorization: expected `A = L * U`, `σ.permMatrix ℚ * A = L * U` or
-  `A = L * diagonal d * Lᵀ` for matrices over `ℚ`, or `A = L * Lᵀ` over `ℝ`
+  `A = L * diagonal d * Lᵀ` for matrices over `ℚ`, or `A = L * Lᵀ` or `A = Q * R` with
+  `Qᵀ * Q = 1` over `ℝ`
 -/
 #guard_msgs (error, whitespace := lax, substring := true) in
 example : ∃ L : Matrix (Fin 2) (Fin 2) ℚ, !![4, 2; 2, 3] = L * L.transpose ∧

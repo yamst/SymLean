@@ -27,7 +27,7 @@ Mathlib's `Matrix (Fin n) (Fin n) K`:
 
 `QMatrix.ldlFactors` and `QMatrix.cholesky` propose the factors, and they are not trusted. The
 kernel checks `A = L D Lᵀ` and the conditions on `L` by evaluation. It cannot evaluate a real
-square root, so `choleskyTactic` proves `A = L Lᵀ` entry by entry: every entry of `L Lᵀ` is a sum
+square root, so `surdTactic` proves `A = L Lᵀ` entry by entry: every entry of `L Lᵀ` is a sum
 of products of two entries of the same column, and those are rational because they have the same
 `√m`.
 
@@ -65,40 +65,46 @@ def QMatrix.ldlFactors (A : QMatrix) : Except String (QMatrix × Array ℚ) := d
   let (L, U) ← A.lu
   return (L, U.mapIdx fun i row ↦ row[i]!)
 
-/-- The Cholesky factor of a positive definite `A`, with the entry `c √m` as the pair `(c, m)` of
-`RootSplit.sqrtParts`, and `0` as `(0, 1)`. It is `L₀ diag(√d₀, √d₁, …)` for the factorization
-`A = L₀ D L₀ᵀ` of `QMatrix.ldl`, so the nonzero entries of a column have the same `m`. For another
-square matrix the error says why it is not positive definite. -/
+/-- The number `a c √m` as the pair `(a c, m)`, for the pair `(c, m)` of `RootSplit.sqrtParts`, and
+`0` as `(0, 1)`. -/
+def scaleSurd (a : ℚ) : ℚ × Nat → ℚ × Nat
+  | (c, m) => if a = 0 then (0, 1) else (a * c, m)
+
+/-- The Cholesky factor of a positive definite `A`, with its entries as pairs of `scaleSurd`. It is
+`L₀ diag(√d₀, √d₁, …)` for the factorization `A = L₀ D L₀ᵀ` of `QMatrix.ldl`, so the nonzero entries
+of a column have the same `m`. For another square matrix the error says why it is not positive
+definite. -/
 def QMatrix.cholesky (A : QMatrix) : Except String (Array (Array (ℚ × Nat))) := do
   A.requireSymmetric
   match A.ldl true with
   | .error x => throw s!"the matrix is not positive definite, xᵀAx ≤ 0 for x = {x.toList}; \
       use {A.alternative}"
   | .ok (L₀, D) =>
-    let roots := D.map RootSplit.sqrtParts
-    return L₀.map fun row ↦ (row.zip roots).map fun (a, c, m) ↦
-      if a = 0 then (0, 1) else (a * c, m)
+    return L₀.map (·.zipWith scaleSurd (D.map RootSplit.sqrtParts))
 
-/-- The matrix with the entries `c √m` of `QMatrix.cholesky` as a term of
-`Matrix (Fin n) (Fin n) ℝ`. -/
-def surdMatrixTerm (L : Array (Array (ℚ × Nat))) : TermElabM (TSyntax `term) := do
-  let rows ← L.mapM fun row ↦ do
+/-- The matrix with the entries `c √m`, given as pairs `(c, m)`, as a term of
+`Matrix (Fin m) (Fin n) ℝ`. -/
+def surdMatrixTerm (M : Array (Array (ℚ × Nat))) : TermElabM (TSyntax `term) := do
+  let rows ← M.mapM fun row ↦ do
     let entries ← row.mapM fun (c, m) ↦ surdTerm 0 c m
     `(![$entries,*])
-  `((Matrix.of ![$rows,*] : Matrix (Fin $(natTerm L.size)) (Fin $(natTerm L.size)) ℝ))
+  `((Matrix.of ![$rows,*] :
+    Matrix (Fin $(natTerm M.size)) (Fin $(natTerm (M.getD 0 #[]).size)) ℝ))
 
-/-- The matrix with the entries `c √m` of `QMatrix.cholesky` as text `!![a, b; c, d]`. -/
-def surdMatrixText (L : Array (Array (ℚ × Nat))) : String :=
+/-- The matrix with the entries `c √m`, given as pairs `(c, m)`, as text `!![a, b; c, d]`. -/
+def surdMatrixText (M : Array (Array (ℚ × Nat))) : String :=
   let entry := fun (c, m) ↦ offsetText 0 (c ≥ 0) (surdText c m)
-  "!![" ++ "; ".intercalate (L.toList.map fun row ↦ ", ".intercalate (row.toList.map entry)) ++ "]"
+  "!![" ++ "; ".intercalate (M.toList.map fun row ↦ ", ".intercalate (row.toList.map entry)) ++ "]"
 
-/-- The tactic proving the clauses of `A = L * L.transpose ∧ L.IsLowerTriangular ∧ ∀ i, 0 < L i i`,
-in any order and with the equation either way round, for matrices over `ℝ` that are literals or
-numerals and an `L` whose entries are rational multiples of square roots, the same root down each
-column. The proof becomes an auxiliary lemma: outside a module, checking its steps again would
-compare different real entries by unfolding `Real.mul`. The outer `first` is there because
-`as_aux_lemma` recovers from errors, and would admit a clause that `all_goals` does not prove. -/
-def choleskyTactic : TermElabM (TSyntax `tactic) :=
+/-- The tactic proving a factorization over `ℝ` whose factors have square roots, such as
+`A = L * L.transpose ∧ L.IsLowerTriangular ∧ ∀ i, 0 < L i i`, with the clauses in any order and the
+equations either way round. The matrices are literals or numerals, and the entries of the factors
+are rational multiples of square roots such that equal roots meet in every product: the same root
+down each column of `L`, or for `A = Q * R` down column `k` of `Q` and along row `k` of `R`. The
+proof becomes an auxiliary lemma: outside a module, checking its steps again would compare different
+real entries by unfolding `Real.mul`. The outer `first` is there because `as_aux_lemma` recovers
+from errors, and would admit a clause that `all_goals` does not prove. -/
+def surdTactic : TermElabM (TSyntax `tactic) :=
   `(tactic| as_aux_lemma => first
     | (repeat' apply And.intro
        all_goals first
@@ -109,21 +115,23 @@ def choleskyTactic : TermElabM (TSyntax `tactic) :=
               Fin.sum_univ_succ] <;>
             ring_nf <;> norm_num
            done))
-    | fail "the proof entry by entry failed: a clause is false for this factor, or its entries are \
-        not rational multiples of square roots, the same root down each column")
+    | fail "the proof entry by entry failed: a clause is false for these factors, or their entries \
+        are not rational multiples of square roots that cancel in the products")
 
-/-- The tactic proving the negation of one clause of the statement of `choleskyTactic` that is
-false. -/
-def choleskyRefutation : TermElabM (TSyntax `tactic) :=
+/-- The tactic proving the negation of one clause of the statement of `surdTactic` that is false. -/
+def surdRefutation : TermElabM (TSyntax `tactic) :=
   `(tactic| (
     intro h
     first
       | (rw [← Matrix.ext_iff] at h
          norm_num [Fin.forall_fin_succ, Matrix.mul_apply, Matrix.one_apply, Matrix.ofNat_apply,
            Fin.sum_univ_succ] at h <;> ring_nf at h <;> norm_num at h <;> done)
-      | (norm_num [Matrix.IsLowerTriangular, Matrix.BlockTriangular, Fin.forall_fin_succ] at h <;>
-          done)
-      | (norm_num [Fin.forall_fin_succ] at h <;> exact absurd h (not_lt.mpr (by positivity)))))
+      | (norm_num [Matrix.IsLowerTriangular, Matrix.IsUpperTriangular, Matrix.BlockTriangular,
+          Fin.forall_fin_succ] at h <;> done)
+      -- What is left of `h` is `x < 0` or `x ≤ 0` for an `x > 0`, or a conjunction of such.
+      | (norm_num [neg_div, Fin.forall_fin_succ] at h <;> (try replace h := And.left h) <;> first
+          | exact absurd h (not_lt.mpr (by positivity))
+          | exact absurd h (not_le.mpr (by positivity)))))
 
 /-- Run `#cas [ldlDecomposition] A`. -/
 def logLDL (ref : Syntax) (input : Syntax) : CommandElabM Unit := do
@@ -158,7 +166,7 @@ def logCholesky (ref : Syntax) (input : Syntax) : CommandElabM Unit := do
     proveStatement name
       (← `($At = $Lt * Matrix.transpose $Lt ∧
         Matrix.IsLowerTriangular $Lt ∧ ∀ i, 0 < $Lt i i))
-      (← choleskyTactic)
+      (← surdTactic)
   logReport ref {
     domain := matrixDomain A
     input := A.text
@@ -283,8 +291,8 @@ report, and proves the goal false when a clause fails.
 
 ## See also
 Mathematica `CholeskyDecomposition`, which gives `Lᵀ`, SymPy `Matrix.cholesky`. The modes
-`ldlDecomposition`, which has no square roots, and `positiveDefinite`, which proves that a matrix is
-or is not positive definite.
+`ldlDecomposition`, which has no square roots, `qrDecomposition`, and `positiveDefinite`, which
+proves that a matrix is or is not positive definite.
 
 ## Possible issues
 ```lean

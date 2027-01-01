@@ -733,8 +733,9 @@ The same questions as in the reference of the modes. -/
 
 /-! ## Square roots in a matrix
 
-The proof of a Cholesky factorization goes entry by entry. Comparing two different entries must not
-unfold the real numbers, which an ordinary file can do and which exceeds `maxHeartbeats`. -/
+The proof of a Cholesky or QR factorization goes entry by entry. Comparing two different entries
+must not unfold the real numbers, which an ordinary file can do and which exceeds
+`maxHeartbeats`. -/
 
 /-- Output (Cholesky factorization): L = !![√2, 0; √2/2, √6/2] -/
 #guard_msgs (whitespace := lax, substring := true) in
@@ -743,6 +744,14 @@ unfold the real numbers, which an ordinary file can do and which exceeds `maxHea
 example : ∃ L : Matrix (Fin 3) (Fin 3) ℝ,
     !![2/3, 8/9, 0; 8/9, 167/27, 4/3; 0, 4/3, 13/9] = L * L.transpose ∧
     L.IsLowerTriangular ∧ ∀ i, 0 < L i i := by
+  cas
+
+/-- Output (QR factorization): Q = !![√2/2, -√2/2; √2/2, √2/2], R = !![√2, 3√2/2; 0, √2/2] -/
+#guard_msgs (whitespace := lax, substring := true) in
+#cas [qrDecomposition] !![1, 1; 1, 2]
+
+example : ∃ Q R : Matrix (Fin 3) (Fin 3) ℝ, !![1, 2, 3; 4, 5, 6; 7, 8, 10] = Q * R ∧
+    Q.transpose * Q = 1 ∧ R.IsUpperTriangular ∧ ∀ i, 0 ≤ R i i := by
   cas
 
 /-! ## Proofs with a metavariable -/

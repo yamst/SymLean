@@ -8,8 +8,8 @@ module
 
 public import CAS.Command.Algebra.PolynomialAlgebra
 public import CAS.Command.Gamma
-public import CAS.Command.LinearAlgebra.Cholesky
 public import CAS.Command.LinearAlgebra.Eigen
+public import CAS.Command.LinearAlgebra.QR
 public import CAS.Command.NumberTheory.Modular
 public import CAS.Command.Product
 public import CAS.NumberTheory.Jacobi
@@ -34,8 +34,8 @@ goal:
   expressions (transposes, traces, powers, products), by kernel evaluation over `ℤ`, `ℚ` and
   `ZMod n` and entry by entry with `norm_num` over other rings;
 * factorizations of a literal matrix, as `#cas [luDecomposition]`, `#cas [pluDecomposition]` and
-  `#cas [ldlDecomposition]` state them over `ℚ` and `#cas [choleskyDecomposition]` over `ℝ`, or with
-  the factors under `∃` (`closeFactorization`);
+  `#cas [ldlDecomposition]` state them over `ℚ` and `#cas [choleskyDecomposition]` and
+  `#cas [qrDecomposition]` over `ℝ`, or with the factors under `∃` (`closeFactorization`);
 * for natural numbers: `a ^ b % m = r` (repeated squaring, whose cost grows with the number of
   digits of the exponent);
 * `a⁻¹ = b` in `ZMod m` for a unit `a`, from `a * b = 1` evaluated by the kernel, and
@@ -52,7 +52,7 @@ The proofs are those of the commands, applied to the goal's own terms: `Algebra.
 `LinearAlgebra.inverseTactic` of `CAS/Command/LinearAlgebra/Basic.lean`,
 `LinearAlgebra.rankProof` of `CAS/Command/LinearAlgebra/RowReduce.lean`,
 `LinearAlgebra.charpolyTactic` of `CAS/Command/LinearAlgebra/Eigen.lean`,
-`LinearAlgebra.choleskyTactic` of `CAS/Command/LinearAlgebra/Cholesky.lean`,
+`LinearAlgebra.surdTactic` of `CAS/Command/LinearAlgebra/Cholesky.lean`,
 `NumberTheory.powModProof` of `CAS/Command/NumberTheory/Basic.lean` (Mathlib's `evalNatPowMod`)
 through `CAS.NumberTheory.pow_mod_eq_of_eq`, `CAS.NumberTheory.Jacobi.jacobiSym_eq_of_loop` of
 `CAS/NumberTheory/Jacobi.lean`, and `Gamma.value?` and `Gamma.factScript` of
@@ -147,11 +147,11 @@ def matrixLiteral? (e : Expr) : MetaM (Option QMatrix) := do
   if out.isEmpty || !(out.all (·.size == out[0]!.size)) then return none
   return some out
 
-/-- As `matrixLiteral?`, also for a numeral `k`, such as `0` or `1`, which is the matrix of size `n`
+/-- As `matrixLiteral?`, also for a numeral `k`, such as `0` or `1`, which is the `m × n` matrix
 with `k` on the diagonal. -/
-def matrixValue? (n : Nat) (e : Expr) : MetaM (Option QMatrix) :=
+def matrixValue? (m n : Nat) (e : Expr) : MetaM (Option QMatrix) :=
   match e.consumeMData.nat? with
-  | some k => pure (some ((QMatrix.identity n).map (·.map (k * ·))))
+  | some k => pure (some (.ofFn fun i : Fin m ↦ .ofFn fun j : Fin n ↦ if i.val = j then k else 0))
   | none => matrixLiteral? e
 
 /-- The value of a closed natural-number term built from numerals with `+`, `-`, `*`, `/`, `%`
@@ -352,7 +352,7 @@ def closeMatrix (lhs rhs : Expr) : TacticM Bool := do
     let some K ← entryRing? (lhs.getArg! 0) | return false
     let some A ← matrixLiteral? lhs.appArg! | return false
     unless A.rows = A.cols do return false
-    let some B ← matrixValue? A.rows rhs | return false
+    let some B ← matrixValue? A.rows A.rows rhs | return false
     closeInverse K lhs rhs A B
     return true
   if lhs.isAppOf ``Matrix.rank then
@@ -391,7 +391,7 @@ partial def productValue? (n : Nat) (e : Expr) : MetaM (Option QMatrix) := do
   | Matrix.transpose _ _ _ A => return (← productValue? n A).map (·.transpose)
   | Matrix.diagonal _ _ _ _ d =>
     return (← vectorLiteral? d).map ((QMatrix.identity n).zipWith fun row a ↦ row.map (a * ·))
-  | _ => matrixValue? n e
+  | _ => matrixValue? n n e
 
 /-- Refute the factorization `body` with factors written out by its first clause whose negation
 `refutation` proves. The message states that negation, or when the clause is the equation
@@ -419,12 +419,13 @@ def refuteFactors (description : String) (refutation : TSyntax `tactic)
 
 /-- The factorizations of a matrix `A` that `CAS.Tactic.CommandShapes.isFactorizationStatement`
 recognizes: `A = L * U`, `σ.permMatrix ℚ * A = L * U` and `A = L * Matrix.diagonal d * L.transpose`
-over `ℚ`, by kernel evaluation, and `A = L * L.transpose` over `ℝ`, by
-`LinearAlgebra.choleskyTactic`. The equation may be either way round, with the conditions on the
-factors that the `#cas` mode of the factorization states or some of them. Factors written out are
-checked, and refuted by `refuteFactors`. When all of the factors, and the permutation if there is
-one, are quantified by `∃`, in any order, they are those that the mode finds (`QMatrix.lu`,
-`QMatrix.plu`, `QMatrix.ldlFactors`, `QMatrix.cholesky`). -/
+over `ℚ`, by kernel evaluation, and `A = L * L.transpose` and `A = Q * R` with
+`Q.transpose * Q = 1` over `ℝ`, by `LinearAlgebra.surdTactic`. The equation may be either way round,
+with the conditions on the factors that the `#cas` mode of the factorization states or some of them;
+`Q.transpose * Q = 1` has to be there, since it tells `A = Q * R` from `A = L * U`. Factors written
+out are checked, and refuted by `refuteFactors`. When all of the factors, and the permutation if
+there is one, are quantified by `∃`, in any order, they are those that the mode finds (`QMatrix.lu`,
+`QMatrix.plu`, `QMatrix.ldlFactors`, `QMatrix.cholesky`, `QMatrix.qr`). -/
 def closeFactorization (target : Expr) : TacticM Bool := do
   unless isFactorizationStatement target do return false
   let mut body := target
@@ -440,43 +441,58 @@ def closeFactorization (target : Expr) : TacticM Bool := do
   let isLDL (e : Expr) := (right e).isAppOf ``Matrix.transpose && isProduct (left e) &&
     (right (left e)).isAppOf ``Matrix.diagonal
   let isCholesky (e : Expr) := (right e).isAppOf ``Matrix.transpose && !isLDL e
-  let equation? ← (conjuncts body).findSomeM? fun e ↦ do
+  -- `Qᵀ * Q = 1`, the clause that only a QR factorization has.
+  let isOrthonormality (e : Expr) := e.eq?.any fun (_, lhs, rhs) ↦
+    [(lhs, rhs), (rhs, lhs)].any fun (one, gram) ↦ one.nat? == some 1 && isProduct gram &&
+      (left gram).isAppOf ``Matrix.transpose && (left gram).appArg!.consumeMData == right gram
+  let (orthonormality, clauses) := (conjuncts body).partition isOrthonormality
+  let isQR := !orthonormality.isEmpty
+  let hasRoots (e : Expr) := isQR || isCholesky e
+  let equation? ← clauses.findSomeM? fun e ↦ do
     let some (type, lhs, rhs) := e.eq? | return none
     let (lhs, rhs) := (lhs.consumeMData, rhs.consumeMData)
     let (matrix, product) := if isFactors rhs then (lhs, rhs) else (rhs, lhs)
     unless isFactors product do return none
-    let_expr Matrix m _ K := ← whnfR type | return none
-    -- The square roots of Cholesky's `L` are real, and the other factors are rational.
-    let real ← pure (isCholesky product) <&&> Elaboration.DefEq.agree K (mkConst ``Real)
-    unless real || (witnesses.isEmpty || !isCholesky product) &&
+    let_expr Matrix m n K := ← whnfR type | return none
+    -- Square roots are real, and the other factors are rational.
+    let real ← pure (hasRoots product) <&&> Elaboration.DefEq.agree K (mkConst ``Real)
+    unless real || (witnesses.isEmpty || !hasRoots product) &&
       (← Elaboration.DefEq.agree K (mkConst ``Rat)) do return none
-    let some n ← CAS.Tactic.KernelReadBack.finBound? m | return none
-    return (← natValue? (← whnfD n)).map ((e, matrix, product, real, ·))
-  let some (equation, matrix, product, real, n) := equation?
+    let size? (index : Expr) : MetaM (Option Nat) := do
+      let some n ← CAS.Tactic.KernelReadBack.finBound? index | return none
+      natValue? (← whnfD n)
+    let (some m, some n) := (← size? m, ← size? n) | return none
+    return some (e, matrix, product, real, m, n)
+  let some (equation, matrix, product, real, m, n) := equation?
     | throwError "cas matrix factorization: expected `A = L * U`, `σ.permMatrix ℚ * A = L * U` or \
-        `A = L * diagonal d * Lᵀ` for matrices over `ℚ`, or `A = L * Lᵀ` over `ℝ`"
-  let description := if isLDL product then "LDLᵀ factorization"
+        `A = L * diagonal d * Lᵀ` for matrices over `ℚ`, or `A = L * Lᵀ` or `A = Q * R` with \
+        `Qᵀ * Q = 1` over `ℝ`"
+  let description := if isQR then "QR factorization"
+    else if isLDL product then "LDLᵀ factorization"
     else if isCholesky product then "Cholesky factorization" else "LU factorization"
-  let script ← if real then LinearAlgebra.choleskyTactic else `(tactic| first
+  let script ← if real then LinearAlgebra.surdTactic else `(tactic| first
     | decide +kernel
     | fail "evaluation did not prove the statement: a clause is false for these factors, or an \
         entry is not a rational number")
   if witnesses.isEmpty then
     try closeWith description script
     catch error =>
-      let refutation ← if real then LinearAlgebra.choleskyRefutation else LinearAlgebra.kernelDecide
+      let refutation ← if real then LinearAlgebra.surdRefutation else LinearAlgebra.kernelDecide
       refuteFactors description refutation body equation product (← productValue? n product)
       throw error
     return true
   let pivoting := isPermuted matrix
-  let some A ← matrixValue? n (if pivoting then right matrix else matrix)
+  let some A ← matrixValue? m n (if pivoting then right matrix else matrix)
     | throwError "cas {description}: the matrix is not a literal with rational entries"
-  unless A.rows = A.cols do throwError "cas {description}: the matrix must be square"
+  unless isQR || A.rows = A.cols do throwError "cas {description}: the matrix must be square"
   let orRefuse {α : Type} : Except String α → TacticM α
     | .ok factors => pure factors
     | .error reason => throwError "cas {description}: {reason}"
   let (L, R) := (left product, right product)
-  let values ← if real then
+  let values ← if isQR then do
+      let (Qv, Rv) ← orRefuse A.qr
+      pure [(L, ← LinearAlgebra.surdMatrixTerm Qv), (R, ← LinearAlgebra.surdMatrixTerm Rv)]
+    else if real then
       pure [(L, ← LinearAlgebra.surdMatrixTerm (← orRefuse A.cholesky))]
     else if isLDL product then do
       let (Lv, d) ← orRefuse A.ldlFactors

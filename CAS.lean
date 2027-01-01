@@ -57,6 +57,7 @@ public import CAS.Command.LinearAlgebra.Cholesky
 public import CAS.Command.LinearAlgebra.Decomposition
 public import CAS.Command.LinearAlgebra.Eigen
 public import CAS.Command.LinearAlgebra.Operations
+public import CAS.Command.LinearAlgebra.QR
 public import CAS.Command.Limits
 public import CAS.Command.MarkovChain
 public import CAS.Command.MarkovGoals

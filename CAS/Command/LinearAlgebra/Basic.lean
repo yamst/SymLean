@@ -35,12 +35,12 @@ literals (`kernelDecide`, `detTactic`) are built here too.
 Nothing computed here is trusted. The commands state their results about Mathlib's
 `Matrix (Fin m) (Fin n) ℚ` and prove them in `CAS/Command/LinearAlgebra/Operations.lean`,
 `CAS/Command/LinearAlgebra/Decomposition.lean`, `CAS/Command/LinearAlgebra/Cholesky.lean`,
-`CAS/Command/LinearAlgebra/RowReduce.lean`, `CAS/Command/LinearAlgebra/Eigen.lean` and
-`CAS/Command/Matrix.lean`: equations between matrix literals by kernel evaluation
-(`decide +kernel`), determinants by Mathlib's `norm_det`, null spaces and solution sets by
-`linarith` from the coordinates of `A *ᵥ x`, the eigenspaces of irrational eigenvalues by
-`CAS.Analysis.Matrix.eigenspace_basis`, and positive definiteness and Rayleigh bounds from the
-factors of `ldl` by the checks of `CAS/Analysis/Matrix/PosDefCertificate.lean`.
+`CAS/Command/LinearAlgebra/QR.lean`, `CAS/Command/LinearAlgebra/RowReduce.lean`,
+`CAS/Command/LinearAlgebra/Eigen.lean` and `CAS/Command/Matrix.lean`: equations between matrix
+literals by kernel evaluation (`decide +kernel`), determinants by Mathlib's `norm_det`, null spaces
+and solution sets by `linarith` from the coordinates of `A *ᵥ x`, the eigenspaces of irrational
+eigenvalues by `CAS.Analysis.Matrix.eigenspace_basis`, and positive definiteness and Rayleigh bounds
+from the factors of `ldl` by the checks of `CAS/Analysis/Matrix/PosDefCertificate.lean`.
 
 The algorithms are the classical ones in exact arithmetic. We keep one elimination, `rowReduce`,
 for inverses, ranks, null spaces and linear systems; `CAS/Command/Systems.lean`,
